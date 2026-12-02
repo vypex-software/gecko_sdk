@@ -97,7 +97,14 @@ static uint32_t getHighestApplicationVersionSeen(void);
 // Defines
 
 #if defined(BOOTLOADER_ROLLBACK_PROTECTION) && (BOOTLOADER_ROLLBACK_PROTECTION == 1)
+// Vypex Change Start: Let the bootloader configuration set how many application versions are stored.
+// The versions, the max magic and the reset magic take 4 * (capacity + 2) bytes below the end of the
+// bootloader area, which the linker must reserve (app_rollback_protection_size). The capacity also fixes
+// where the reset magic sits, so it must stay the same across every bootloader version a unit runs.
+#ifndef SL_GBL_APPLICATION_VERSION_STORAGE_CAPACITY
 #define SL_GBL_APPLICATION_VERSION_STORAGE_CAPACITY 6UL
+#endif
+// Vypex Change End
 #define SL_GBL_APPLICATION_VERSION_MAX_MAGIC        0x1234DCBAUL
 #define SL_GBL_APPLICATION_VERSION_RESET_MAGIC      0x5839FBACUL
 #define SL_GBL_UINT32_MAX_NUMBER                    0xFFFFFFFFUL
