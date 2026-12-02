@@ -43,6 +43,18 @@ int32_t btl_init(void);
  */
 int32_t btl_deinit(void);
 
+// Vypex Change Start: Let the bootloader project replace the reset-loop halt.
+/**
+ * Called when storage bootloading has failed on three consecutive resets.
+ *
+ * The default implementation invalidates the reset reason and waits in a busy
+ * loop until the next reset. A bootloader project can replace it, for example
+ * with a low-power wait followed by a reset that clears the reset counter and
+ * retries the install from storage. It must not return.
+ */
+void btl_resetLoopDetected(void);
+// Vypex Change End
+
 /** @} addtogroup core */
 
 #endif // BTL_CORE_H

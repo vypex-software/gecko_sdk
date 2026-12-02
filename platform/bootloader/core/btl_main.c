@@ -76,6 +76,18 @@ SL_NORETURN static void bootToApp(uint32_t);
 static void btl_getPeripheralList(uint32_t *ppusatd0, uint32_t *ppusatd1);
 #endif // BOOTLOADER_INTERFACE_TRUSTZONE_AWARE
 
+// Vypex Change Start: Let the bootloader project replace the reset-loop halt.
+SL_WEAK void btl_resetLoopDetected(void)
+{
+  // If the system is not able to recover from a fault like BADAPP or
+  // BADIMAGE, wait in a busy loop to ease reflashing and debugging.
+  reset_invalidateResetReason();
+  while (1) {
+    // Wait...
+  }
+}
+// Vypex Change End
+
 #if defined(BOOTLOADER_WRITE_DISABLE) && (BOOTLOADER_WRITE_DISABLE == 1)
 __STATIC_INLINE void lockBootloaderArea(void)
 {
@@ -225,10 +237,9 @@ int main(void)
       // If the system is not able to recover from a fault like BADAPP or
       // BADIMAGE, wait in a busy loop to ease reflashing and debugging.
       BTL_DEBUG_PRINTLN("Reset loop detected. Stopping...");
-      reset_invalidateResetReason();
-      while (1) {
-        // Wait...
-      }
+      // Vypex Change Start: Let the bootloader project replace the reset-loop halt.
+      btl_resetLoopDetected();
+      // Vypex Change End
     } else {
       reset_incrementResetCounter();
     }
