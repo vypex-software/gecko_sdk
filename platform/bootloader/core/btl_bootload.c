@@ -675,6 +675,41 @@ void bootload_removeStoredApplicationVersions(void)
 #endif
 }
 
+// Vypex Change Start: Erase version storage left behind by an earlier bootloader.
+void bootload_prepareApplicationVersionStorage(void)
+{
+#if defined(BOOTLOADER_ROLLBACK_PROTECTION) && (BOOTLOADER_ROLLBACK_PROTECTION == 1) \
+  && defined(BOOTLOADER_ROLLBACK_PROTECTION_ERASE_FOREIGN_DATA)                     \
+  && (BOOTLOADER_ROLLBACK_PROTECTION_ERASE_FOREIGN_DATA == 1)
+  bool foreign = false;
+  bool erasedSeen = false;
+  for (uint32_t i = 0UL; i < SL_GBL_APPLICATION_VERSION_STORAGE_CAPACITY; i++) {
+    if (*bootload_getApplicationVersionStoragePtr(i) == SL_GBL_UINT32_MAX_NUMBER) {
+      erasedSeen = true;
+    } else if (erasedSeen) {
+      // A version after an erased entry: versions are never stored with gaps.
+      foreign = true;
+    }
+  }
+
+  uint32_t maxMagic = *bootload_getApplicationVersionStoragePtr(SL_GBL_APPLICATION_VERSION_STORAGE_CAPACITY);
+  if ((maxMagic != SL_GBL_UINT32_MAX_NUMBER) && (maxMagic != SL_GBL_APPLICATION_VERSION_MAX_MAGIC)) {
+    foreign = true;
+  }
+  uint32_t *resetMagicPtr = bootload_getApplicationVersionStoragePtr(SL_GBL_APPLICATION_VERSION_STORAGE_CAPACITY + 1UL);
+  if ((*resetMagicPtr != SL_GBL_UINT32_MAX_NUMBER) && (*resetMagicPtr != SL_GBL_APPLICATION_VERSION_RESET_MAGIC)) {
+    foreign = true;
+  }
+
+  if (foreign) {
+    BTL_DEBUG_PRINTLN("Foreign version storage erased");
+    uint32_t versionStorageAddr = ((uint32_t)resetMagicPtr / FLASH_PAGE_SIZE) * FLASH_PAGE_SIZE;
+    (void)flash_erasePage(versionStorageAddr);
+  }
+#endif
+}
+// Vypex Change End
+
 bool bootload_gotCertificate(void *appProp)
 {
 #if defined(BOOTLOADER_SUPPORT_CERTIFICATES) && (BOOTLOADER_SUPPORT_CERTIFICATES == 1)

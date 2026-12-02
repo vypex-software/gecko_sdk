@@ -207,6 +207,24 @@ void bootload_storeApplicationVersionResetMagic(void);
  ******************************************************************************/
 void bootload_removeStoredApplicationVersions(void);
 
+// Vypex Change Start: Erase version storage left behind by an earlier bootloader.
+/***************************************************************************//**
+ * Erase the application version storage if it holds data that is not a
+ * version list.
+ *
+ * A bootloader without rollback protection may have left its own code or data
+ * where this bootloader keeps its application versions, and nothing clears it
+ * when this bootloader is installed. Read as versions, that data would refuse
+ * every application. Stored versions fill the storage from index 0 with no
+ * gaps, and the two magic words are either erased or hold their magic, so any
+ * other content is erased. Must run before anything reads the stored versions.
+ *
+ * @note Only active when BOOTLOADER_ROLLBACK_PROTECTION and
+ *       BOOTLOADER_ROLLBACK_PROTECTION_ERASE_FOREIGN_DATA are both 1.
+ ******************************************************************************/
+void bootload_prepareApplicationVersionStorage(void);
+// Vypex Change End
+
 /***************************************************************************//**
  * Get the application version storage capacity.
  *

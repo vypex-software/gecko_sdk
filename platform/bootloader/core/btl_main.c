@@ -415,6 +415,11 @@ void SystemInit2(void)
   // Initialize debug before first debug print
   BTL_DEBUG_INIT();
 
+  // Vypex Change Start: Erase version storage left behind by an earlier bootloader.
+  // Both the application check below and an install from storage read the stored versions.
+  bootload_prepareApplicationVersionStorage();
+  // Vypex Change End
+
   // Assumption: We should enter the app
   volatile bool enterApp = true;
   // Assumption: The app should be verified
