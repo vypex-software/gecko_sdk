@@ -95,6 +95,80 @@ int32_t storage_main(void)
 #endif
 }
 
+// Vypex Change Start: Install the app when a combined GBL's bootloader is refused.
+#if defined(BOOTLOADER_INSTALL_APP_ON_BOOTLOADER_REFUSAL) \
+  && (BOOTLOADER_INSTALL_APP_ON_BOOTLOADER_REFUSAL == 1)
+#if defined(BOOTLOADER_ROLLBACK_PROTECTION) && (BOOTLOADER_ROLLBACK_PROTECTION == 1)
+/***************************************************************************//**
+ * Clear a full application version store so an application at or above the
+ * stored floor can be installed, as a bootloader upgrade would have.
+ *
+ * Skipped when the running bootloader extends into the page that holds the
+ * store, because erasing that page would erase the bootloader itself.
+ *
+ * @param[in] appVersion Version of the application about to be installed
+ ******************************************************************************/
+static void clearFullVersionStore(uint32_t appVersion)
+{
+  // Only an application that is not below the floor and lacks a free entry.
+  if (!bootload_verifyApplicationVersion(appVersion, false)
+      || bootload_verifyApplicationVersion(appVersion, true)) {
+    return;
+  }
+
+  uint32_t *resetMagicPtr =
+    bootload_getApplicationVersionStoragePtr(bootload_getApplicationVersionStorageCapacity() + 1UL);
+  uint32_t storePage = ((uint32_t)resetMagicPtr / FLASH_PAGE_SIZE) * FLASH_PAGE_SIZE;
+  if ((BTL_MAIN_STAGE_BASE + mainBootloaderTable->size) > storePage) {
+    BTL_DEBUG_PRINTLN("Version store shares the bootloader page, not cleared");
+    return;
+  }
+
+  BTL_DEBUG_PRINTLN("Version store full, clearing it");
+  // A refused commit may already have written the reset magic; program the word only once.
+  if (*resetMagicPtr == 0xFFFFFFFFUL) {
+    bootload_storeApplicationVersionResetMagic();
+  }
+  bootload_removeStoredApplicationVersions();
+}
+#endif
+
+/***************************************************************************//**
+ * Install the application of a combined GBL whose bootloader upgrade was refused.
+ *
+ * Staging the bootloader overwrites part of the running application, so this is
+ * the only way back to a bootable application. The application already passed
+ * this bootloader's version-floor check in storage_verifySlot().
+ *
+ * @param[in] parseContext Parse context of the verified slot
+ *
+ * @return True if the application was installed and passes the boot check. An
+ *         application that does not would be installed again at every reset, so
+ *         false lets the reset counter end the retries.
+ ******************************************************************************/
+static bool installAppAfterBootloaderRefusal(const BootloaderParserContext_t *parseContext)
+{
+  if (!(parseContext->imageProperties.contents & BTL_IMAGE_CONTENT_APPLICATION)) {
+    return false;
+  }
+
+  BTL_DEBUG_PRINTLN("Btl upg refused, installing app");
+
+#if defined(BOOTLOADER_ROLLBACK_PROTECTION) && (BOOTLOADER_ROLLBACK_PROTECTION == 1)
+  clearFullVersionStore(parseContext->imageProperties.application.version);
+#endif
+
+  if (!storage_bootloadApplicationFromSlot(parseContext->slotId,
+                                           parseContext->imageProperties.application.version)) {
+    BTL_DEBUG_PRINTLN("App upgrade fail");
+    return false;
+  }
+
+  return bootload_verifyApplication((uint32_t)mainBootloaderTable->startOfAppSpace);
+}
+#endif
+// Vypex Change End
+
 static int32_t installImageFromSlot(int32_t slotId)
 {
   BootloaderParserContext_t parseContext;
@@ -192,6 +266,16 @@ static int32_t installImageFromSlot(int32_t slotId)
       // Bootloader upgrade failed; not a valid image
       BTL_DEBUG_PRINTLN("Btl upgrade fail");
     }
+    // Vypex Change Start: Install the app when a combined GBL's bootloader is refused.
+    // A successful commit resets into the SE and never returns, so this is reached only when the
+    // bootloader was refused.
+#if defined(BOOTLOADER_INSTALL_APP_ON_BOOTLOADER_REFUSAL) \
+    && (BOOTLOADER_INSTALL_APP_ON_BOOTLOADER_REFUSAL == 1)
+    if (installAppAfterBootloaderRefusal(&parseContext)) {
+      return BOOTLOADER_OK;
+    }
+#endif
+    // Vypex Change End
     return BOOTLOADER_ERROR_STORAGE_BOOTLOAD;
   } else {
 #if (defined(BOOTLOADER_SE_UPGRADE_NO_STAGING)  \
