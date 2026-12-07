@@ -307,9 +307,13 @@ SECTIONS
     *(SORT_BY_ALIGNMENT(.data*))
     . = ALIGN(4);
 
+    /* Vypex Change Start: align the RAM-function area to the 32-byte MPU granule so no data shares an MPU block with it */
+    . = ALIGN(32);
     PROVIDE(__ram_func_section_start = .);
     *(.ram)
+    . = ALIGN(32);
     PROVIDE(__ram_func_section_end = .);
+    /* Vypex Change End */
 
     . = ALIGN(4);
     /* preinit data */
