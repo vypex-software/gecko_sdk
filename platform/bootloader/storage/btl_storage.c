@@ -95,13 +95,38 @@ int32_t storage_main(void)
 #endif
 }
 
-// Vypex Change Start: Install the app when a combined GBL's bootloader is refused.
-#if defined(BOOTLOADER_INSTALL_APP_ON_BOOTLOADER_REFUSAL) \
-  && (BOOTLOADER_INSTALL_APP_ON_BOOTLOADER_REFUSAL == 1)
-#if defined(BOOTLOADER_ROLLBACK_PROTECTION) && (BOOTLOADER_ROLLBACK_PROTECTION == 1)
+// Vypex Change Start: Clear a full version store before an application install.
+#if defined(BOOTLOADER_ROLLBACK_PROTECTION) && (BOOTLOADER_ROLLBACK_PROTECTION == 1) \
+  && ((defined(BOOTLOADER_INSTALL_APP_ON_BOOTLOADER_REFUSAL)                         \
+       && (BOOTLOADER_INSTALL_APP_ON_BOOTLOADER_REFUSAL == 1))                       \
+      || (defined(BOOTLOADER_ROLLBACK_PROTECTION_CLEAR_FULL_STORE)                   \
+          && (BOOTLOADER_ROLLBACK_PROTECTION_CLEAR_FULL_STORE == 1)))
+#include "core/flash/btl_internal_flash.h"
+
+#if defined(BOOTLOADER_ROLLBACK_PROTECTION_CLEAR_FULL_STORE) \
+  && (BOOTLOADER_ROLLBACK_PROTECTION_CLEAR_FULL_STORE == 1)
+// A failed install after a clear moves on to the next slot, which could hold an
+// application below the cleared floor.
+#if (BTL_STORAGE_BOOTLOAD_LIST_LENGTH > 1)
+#error "BOOTLOADER_ROLLBACK_PROTECTION_CLEAR_FULL_STORE supports a single storage slot only"
+#endif
+// A reset magic cut short is neither erased nor valid, so only the foreign-data
+// erase at boot recovers the store from it.
+#if !defined(BOOTLOADER_ROLLBACK_PROTECTION_ERASE_FOREIGN_DATA) \
+  || (BOOTLOADER_ROLLBACK_PROTECTION_ERASE_FOREIGN_DATA != 1)
+#error "BOOTLOADER_ROLLBACK_PROTECTION_CLEAR_FULL_STORE needs BOOTLOADER_ROLLBACK_PROTECTION_ERASE_FOREIGN_DATA"
+#endif
+#endif
+
 /***************************************************************************//**
  * Clear a full application version store so an application at or above the
  * stored floor can be installed, as a bootloader upgrade would have.
+ *
+ * The highest stored version is written back as the first entry straight
+ * after the erase, so the floor holds until the installed application's
+ * version is stored at its first boot. The reset magic is written before the
+ * erase, so a clear cut short by a reset is finished by the next boot, which
+ * then stores the running application's version.
  *
  * Skipped when the running bootloader extends into the page that holds the
  * store, because erasing that page would erase the bootloader itself.
@@ -124,15 +149,35 @@ static void clearFullVersionStore(uint32_t appVersion)
     return;
   }
 
+  // Every entry of a full store holds a version, so the floor is the largest.
+  uint32_t floorVersion = 0UL;
+  for (uint32_t i = 0UL; i < bootload_getApplicationVersionStorageCapacity(); i++) {
+    uint32_t storedVersion = *bootload_getApplicationVersionStoragePtr(i);
+    if (storedVersion > floorVersion) {
+      floorVersion = storedVersion;
+    }
+  }
+
   BTL_DEBUG_PRINTLN("Version store full, clearing it");
   // A refused commit may already have written the reset magic; program the word only once.
   if (*resetMagicPtr == 0xFFFFFFFFUL) {
     bootload_storeApplicationVersionResetMagic();
   }
   bootload_removeStoredApplicationVersions();
+
+  if (bootload_remainingApplicationUpgrades() == bootload_getApplicationVersionStorageCapacity()) {
+    (void)flash_writeBuffer_dma((uint32_t)bootload_getApplicationVersionStoragePtr(0UL),
+                                &floorVersion,
+                                4UL,
+                                SL_GBL_MSC_LDMA_CHANNEL);
+  }
 }
 #endif
+// Vypex Change End
 
+// Vypex Change Start: Install the app when a combined GBL's bootloader is refused.
+#if defined(BOOTLOADER_INSTALL_APP_ON_BOOTLOADER_REFUSAL) \
+  && (BOOTLOADER_INSTALL_APP_ON_BOOTLOADER_REFUSAL == 1)
 /***************************************************************************//**
  * Install the application of a combined GBL whose bootloader upgrade was refused.
  *
@@ -289,6 +334,18 @@ static int32_t installImageFromSlot(int32_t slotId)
       return BOOTLOADER_ERROR_STORAGE_BOOTLOAD;
     }
 #endif // BOOTLOADER_SE_UPGRADE_NO_STAGING
+
+    // Vypex Change Start: Clear a full version store before an application install.
+    // The slot check accepts an application above the floor without a free version entry, but
+    // the install refuses it, so a full store would block every higher application.
+#if defined(BOOTLOADER_ROLLBACK_PROTECTION) && (BOOTLOADER_ROLLBACK_PROTECTION == 1) \
+    && defined(BOOTLOADER_ROLLBACK_PROTECTION_CLEAR_FULL_STORE)                    \
+    && (BOOTLOADER_ROLLBACK_PROTECTION_CLEAR_FULL_STORE == 1)
+    if (parseContext.imageProperties.contents & BTL_IMAGE_CONTENT_APPLICATION) {
+      clearFullVersionStore(parseContext.imageProperties.application.version);
+    }
+#endif
+    // Vypex Change End
 
     if ((parseContext.imageProperties.contents & BTL_IMAGE_CONTENT_APPLICATION)
         && !storage_bootloadApplicationFromSlot(
